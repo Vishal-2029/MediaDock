@@ -1,40 +1,13 @@
-import path from 'path';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vitest/config';
+import { defineConfig } from 'vite';
 
 export default defineConfig({
   plugins: [react()],
-  resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
-    },
-  },
   server: {
     port: 5173,
+    // Forward API calls to the Node backend during development.
     proxy: {
-      '/api': {
-        target: 'http://127.0.0.1:8080',
-        changeOrigin: true,
-      },
+      '/api': 'http://127.0.0.1:8080',
     },
-  },
-  build: {
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (!id.includes('node_modules')) return;
-          if (id.includes('framer-motion')) return 'vendor-motion';
-          if (id.includes('@tanstack')) return 'vendor-query';
-          if (id.includes(`${path.sep}zod${path.sep}`) || id.includes('/zod/')) return 'vendor-zod';
-          if (id.includes('lucide-react')) return 'vendor-icons';
-        },
-      },
-    },
-  },
-  test: {
-    environment: 'jsdom',
-    globals: true,
-    setupFiles: ['./src/test-setup.ts'],
   },
 });
-

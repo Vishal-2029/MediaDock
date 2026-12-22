@@ -1,0 +1,23 @@
+{
+  "name": "mediadock-be",
+  "private": true,
+  "version": "2.0.0",
+  "description": "MediaDock API: preview and download YouTube Shorts, Instagram Reels and Facebook Reels with yt-dlp",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "dev": "node --env-file-if-exists=.env --watch src/server.js",
+    "test": "node --test \"tests/**/*.test.js\"",
+    "setup:gallery-dl": "npm run setup:python-tools",
+    "setup:python-tools": "node scripts/setup-python-tools.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "ffmpeg-static": "^5.3.0",
+    "youtube-dl-exec": "^3.1.20"
+  }
+}

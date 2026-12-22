@@ -1,68 +1,21 @@
 # MediaDock Frontend (`mediadock-FE`)
 
-Modern, responsive React + TypeScript web application for **MediaDock** — **Your Media. One Simple Destination.**
-
----
-
-## Tech Stack
-
-- **Framework**: React 19 + TypeScript + Vite
-- **Styling & Design System**: Tailwind CSS (dark mode default, persisted light/dark theme toggle) + reusable accessible UI primitives (`Button`, `Card`, `Input`, `Dialog`, `Progress`, `Badge`, `ToastViewport`) + Lucide icons + Framer Motion
-- **Routing & State**: React Router v7, TanStack Query v5, Zustand
-- **Forms & Validation**: React Hook Form + Zod
-- **HTTP Client**: Axios (`withCredentials: true` for `HttpOnly` cookie session handling + automatic refresh on `401`)
-- **Testing**: Vitest + React Testing Library + `jsdom`
-
----
-
-## Folder Structure
-
-```text
-mediadock-FE/
-├── public/                 # Favicon, SVG logo, robots.txt, sitemap.xml, placeholders
-├── src/
-│   ├── components/
-│   │   ├── common/         # Design-system UI primitives & PageMeta SEO helper
-│   │   ├── forms/          # UrlInspectForm (Zod URL validation, paste/clear, auth options)
-│   │   ├── layout/         # AppLayout, Footer
-│   │   ├── media/          # PlatformBadge, MediaPreviewCard, ProcessingStatusCard
-│   │   └── navigation/     # Sticky responsive Navbar, ThemeToggle
-│   ├── constants/          # Supported vs planned platform registry
-│   ├── features/           # Domain hooks & feature components (auth, download, preview, history, conversion)
-│   ├── hooks/              # Shared hooks (useDebounce, useTheme)
-│   ├── pages/              # Home, Downloader, History, MyMedia, Converters, Settings, Login, Register, NotFound
-│   ├── routes/             # AppRouter & ProtectedRoute
-│   ├── services/           # Typed Axios API clients
-│   ├── store/              # Zustand stores (auth, theme, toast)
-│   ├── styles/             # Global CSS tokens & Tailwind utilities
-│   ├── types/              # Shared API TypeScript types
-│   └── utils/              # URL detection, formatting, className helpers
-├── Dockerfile              # Multi-stage Node build + Nginx static server
-├── nginx.conf              # SPA fallback + reverse proxy rules
-├── package.json
-└── vite.config.ts
-```
-
----
-
-## Local Development
+A single React + Vite page: paste a link → **Preview** → **Download MP4**.
 
 ```bash
-cd mediadock-FE
-cp .env.example .env
 npm install
-npm run dev
+npm run dev     # http://localhost:5173 (proxies /api to the backend on :8080)
+npm run build   # outputs dist/, which the backend serves automatically
 ```
 
-Vite dev server starts at `http://localhost:5173` and proxies `/api` requests to `http://localhost:8080`.
-
-### Scripts
-
-| Command | Description |
-|---|---|
-| `npm run dev` | Start Vite development server |
-| `npm run lint` | Run TypeScript type checking (`tsc --noEmit`) |
-| `npm test` | Run Vitest unit & component tests |
-| `npm run build` | Type-check and build optimized production bundle in `dist/` |
-| `npm run preview` | Preview built production bundle locally |
-
+Code:
+- `src/App.tsx`: page layout (header, hero with the link box, result area), theme, chooses the view
+- `src/components/Sections.tsx`: How it works, Features, Supported links, FAQ, footer (limits come from `GET /api/health`)
+- `src/components/Icons.tsx`: small line icons; `src/platform.ts`: detects the platform as you type
+- `src/motion.ts`: Awwwards-style motion with GSAP + ScrollTrigger and Lenis: smooth wheel scrolling, scroll progress line, scroll-reactive marquee, pinned "How it works", hero parallax cards, custom cursor and magnetic buttons (mouse only). Phones get light versions; "reduce motion" turns it all off
+- `src/components/SplitWords.tsx`: headings whose words rise from behind a mask
+- `src/hooks.ts`: scroll animations (sections fade in as they scroll into view, header shadow, back-to-top button); turned off when the device has "reduce motion" on
+- `src/components/SingleView.tsx`: one video (quality, download, progress)
+- `src/components/PostView.tsx`: posts with several photos/videos (grid, per-item download, ZIP)
+- `src/components/PlaylistView.tsx`: YouTube playlists (list of videos, per-video download, "Download all" one at a time, MP4 or MP3)
+- `src/api.ts`: types and download helpers; `src/format.ts`: small formatting helpers; `src/styles.css` (mobile-first: works from 280px wide phones up to large screens, light and dark theme)

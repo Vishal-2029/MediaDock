@@ -1,30 +1,22 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>MediaDock — Your Media. One Simple Destination.</title>
-    <meta
-      name="description"
-      content="Retrieve, preview, convert, and manage your authorized media from one simple platform."
-    />
-    <meta property="og:title" content="MediaDock — Your Media. One Simple Destination." />
-    <meta
-      property="og:description"
-      content="Retrieve, preview, convert, and manage your authorized media from one simple platform."
-    />
-    <meta property="og:type" content="website" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>MediaDock: Download Reels, Shorts, Posts &amp; Playlists</title>
+    <meta name="description" content="Paste a YouTube, Instagram or Facebook link, preview it and download it as MP4 or MP3. Reels, Shorts, posts and playlists. Free, no sign-up." />
+    <script>
+      if (localStorage.getItem('theme') === 'dark') {
+        document.documentElement.dataset.theme = 'dark';
+        document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0d0f14');
+      }
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="apple-touch-icon" href="/logo.svg" />
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

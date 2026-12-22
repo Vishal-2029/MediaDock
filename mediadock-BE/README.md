@@ -1,169 +1,101 @@
-# MediaDock Backend
+# MediaDock Backend (`mediadock-BE`)
 
-Production-oriented Go Fiber modular monolith backend for **MediaDock** — an authorized multi-platform media retrieval, processing, conversion, and download management platform.
+Node.js + Express API that uses **yt-dlp** (videos) and **gallery-dl** (photos and photo posts) to preview and download YouTube Shorts, Instagram Reels and posts, and Facebook videos and photos.
 
----
-
-## 1. Architecture Overview
-
-MediaDock uses a **modular monolith** architecture with strict separation between HTTP handlers, business services, persistence repositories, platform provider integrations, and background workers:
-
-- **HTTP Layer (`internal/server`, `internal/middleware`, `*/handler.go`)**: Go Fiber v2 REST API under `/api/v1` with CORS, Redis-backed rate limiting, JWT Bearer authentication, request validation, structured JSON logging (`slog`), and sanitized error responses.
-- **Business Services (`internal/modules/*`)**:
-  - `auth`: Registration, login, JWT access + refresh token rotation, Redis-backed token revocation on logout.
-  - `users`: User settings management (`theme`, `default_format`).
-  - `providers`: Common `Provider` contract and URL-based `Registry`.
-  - `media`: URL inspection, provider resolution, authorization verification, metadata persistence.
-  - `downloader`: Async download job orchestration, progress tracking, secure file delivery, expiration cleanup.
-  - `processing`: Safe FFmpeg/FFprobe wrapper (MP4/MOV/MKV/WebM conversion, MP3/AAC/WAV/FLAC/OGG audio extraction, resolution scaling, compression, thumbnail generation). Preserves original creator attribution (`-map_metadata 0`).
-  - `conversion`: Multipart user-uploaded media conversion with magic-byte & size/duration limits.
-  - `history`: Download audit history, paginated listing, and retention policy cleanup.
-  - `storage`: Local filesystem storage (with HMAC signed URLs and path-traversal protection) and S3-compatible production storage (`aws-sdk-go-v2` with presigned URLs).
-- **Platform Integrations (`internal/platform/*`)**:
-  - `instagram`: Official Meta Instagram Graph API integration (`OAuth` Bearer token verification + `/me/media` lookup) plus optional official `/instagram_oembed` preview support when `INSTAGRAM_APP_ID` and `INSTAGRAM_APP_SECRET` are configured. No HTML scraping or cookie harvesting.
-  - `external`: Optional commercially licensed third-party media resolution API adapter configured via `EXTERNAL_MEDIA_API_BASE` and `EXTERNAL_MEDIA_API_KEY` (with SSRF + size checks).
-  - `generic`: Authorized direct media URLs with explicit `owner_attested=true` confirmation and strict SSRF + MIME checks.
-  - `youtube`, `facebook`: Future-ready compliant stubs returning `501 Not Implemented` with official export/upload alternatives.
-- **Background Worker (`internal/queue`)**: Redis-backed job queue (`RPUSH`/`BLPOP`) with configurable concurrency, per-job timeouts, retry backoff, dead-letter queue (`mediadock:jobs:dlq`), and periodic expiration/retention cleanup.
-
----
-
-## 2. Folder Structure
+## Folder structure
 
 ```text
 mediadock-BE/
-├── cmd/api/main.go
-├── internal/
+├── src/
+│   ├── server.js                  # Entry point: prepares temp folder, starts cleanup job, listens
+│   ├── app.js                     # Builds the Express app: middleware → /api routes → error handler
+│   │
 │   ├── config/
-│   ├── server/
+│   │   └── index.js               # Reads .env and exports one `config` object with defaults
+│   │
+│   ├── routes/                    # URL → middleware → controller
+│   │   ├── index.js               # Mounts every module under /api (add new modules here)
+│   │   └── media.routes.js        # /preview, /stream, /download, /file/:token, /item
+│   │
+│   ├── controllers/               # Read the request, call a service, send the response
+│   │   ├── health.controller.js
+│   │   └── media.controller.js
+│   │
+│   ├── services/                  # Business logic, no Express code
+│   │   ├── ytdlp.service.js       # The ONLY file that runs yt-dlp
+│   │   ├── gallerydl.service.js   # The ONLY file that runs gallery-dl (photos / posts)
+│   │   ├── preview.service.js     # Single video vs post, cache, browser vs server download
+│   │   ├── stream.service.js      # Proxies the preview video (supports seeking)
+│   │   └── download.service.js    # Download jobs with progress, temp folders, one-time file tokens
+│   │
 │   ├── middleware/
-│   ├── modules/
-│   │   ├── auth/
-│   │   ├── users/
-│   │   ├── media/
-│   │   ├── downloader/
-│   │   ├── providers/
-│   │   ├── processing/
-│   │   ├── conversion/
-│   │   ├── history/
-│   │   └── storage/
-│   ├── platform/
-│   │   ├── instagram/
-│   │   ├── youtube/
-│   │   ├── facebook/
-│   │   └── generic/
-│   ├── repository/
-│   ├── database/
-│   ├── cache/
-│   ├── queue/
+│   │   ├── validateUrl.js         # Allows only YouTube/Instagram/Facebook links → req.media
+│   │   ├── rateLimit.js           # In-memory requests-per-IP limit
+│   │   ├── cors.js                # Allows origins from CORS_ORIGINS
+│   │   ├── requestLogger.js       # Logs method, path, status, time
+│   │   └── errorHandler.js        # 404 + turns every error into { error: "message" }
+│   │
+│   ├── jobs/
+│   │   └── cleanup.js             # Every minute: delete uncollected files, prune caches
+│   │
 │   └── utils/
-├── migrations/
+│       ├── AppError.js            # Error with an HTTP status, safe to show users
+│       ├── asyncHandler.js        # Sends async errors to the error handler
+│       ├── platforms.js           # Supported sites + link parsing
+│       ├── filename.js            # Safe download file names
+│       └── logger.js
+│
+├── scripts/
+│   └── setup-python-tools.js      # Installs gallery-dl into .python-tools/ (Python venv)
 ├── tests/
-├── go.mod
-└── Dockerfile
+│   └── api.test.js                # Offline tests (node:test), no internet needed
+├── .env.example                   # Every setting, documented
+└── package.json
 ```
 
----
+**Request flow:** `routes` → `middleware` (rate limit, URL check) → `controller` → `service` → yt-dlp.
+Rule of thumb: controllers stay thin, only services contain logic, and only `ytdlp.service.js` runs yt-dlp.
 
-## 3. Key Dependencies & Rationale
+### Adding a new module later (example: download history with a database)
 
-| Dependency | Purpose |
-|---|---|
-| `github.com/gofiber/fiber/v2` | High-performance Express-style HTTP framework and routing |
-| `gorm.io/gorm` + `gorm.io/driver/postgres` | Type-safe PostgreSQL ORM, transactions, and pooling |
-| `github.com/redis/go-redis/v9` | Redis client for JWT revocation, rate limiting, and job queueing |
-| `github.com/golang-jwt/jwt/v5` | Access and refresh JWT signing & verification |
-| `golang.org/x/crypto/bcrypt` | Adaptive password hashing |
-| `github.com/go-playground/validator/v10` | Declarative struct request validation |
-| `github.com/google/uuid` | UUID v4 identifiers across entities and jobs |
-| `github.com/aws/aws-sdk-go-v2` | S3-compatible object storage and presigned download URLs |
-| `github.com/joho/godotenv` | `.env` file loading in local development |
-| `github.com/alicebob/miniredis/v2` + `github.com/glebarez/sqlite` | Pure-Go in-memory Redis and SQLite for fast automated tests |
+1. `src/db/` holds the database client and schema (e.g. Prisma + SQLite, later PostgreSQL), plus `DATABASE_URL` in `.env`.
+2. `src/services/history.service.js` saves and reads records.
+3. `src/controllers/history.controller.js` and `src/routes/history.routes.js`.
+4. Mount it in `src/routes/index.js`: `router.use('/history', historyRoutes)`.
+5. Call `history.service` from `download.service.js` after a successful download.
 
----
+## Setup and run
 
-## 4. Content & Platform Compliance
-
-MediaDock strictly enforces authorized access:
-1. Only supports media **owned by the user** or for which the user holds **explicit API/owner authorization**.
-2. Never removes creator attribution, copyright metadata, or third-party watermarks, and never adds a MediaDock watermark.
-3. Never performs HTML scraping, session-cookie harvesting, private-media bypassing, or DRM circumvention.
-4. When a platform (e.g. YouTube or Facebook, or unauthenticated Instagram) does not permit general-purpose downloading, the API returns a structured compliance error explaining the limitation and suggesting official alternatives (Meta/Google Takeout exports or direct file upload to `/api/v1/conversions`).
-
----
-
-## 5. Security Controls
-
-- **SSRF Protection (`internal/utils/ssrf.go`)**: Enforces `http`/`https`, rejects embedded URL credentials, blocks `localhost`, private CIDR ranges (`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `fc00::/7`), link-local / cloud metadata (`169.254.169.254`, `metadata.google.internal`), validates DNS IPs at TCP dial time (`net.Dialer.Control` preventing DNS rebinding), and re-validates every HTTP redirect hop.
-- **File Validation (`internal/utils/files.go`)**: Verifies extension allowlist, size limits (`MAX_FILE_SIZE`), and magic-byte signatures (ISO BMFF `ftyp`, EBML, RIFF, ID3, FLAC, OGG, JPEG, PNG) to reject disguised HTML/scripts.
-- **Path Safety**: `SafeJoinPath` and randomized temp filenames prevent directory traversal.
-- **Auth & Rate Limiting**: Short-lived access JWTs, rotated refresh tokens stored by `jti` in Redis, Redis revocation checks on logout, and per-IP fixed-window rate limiting.
-
----
-
-## 6. REST API Endpoints (`/api/v1`)
-
-### Health
-- `GET /api/v1/health` — Liveness probe (`200 OK`)
-- `GET /api/v1/ready` — Readiness probe checking PostgreSQL and Redis (`200 OK` / `503 Service Unavailable`)
-
-### Authentication
-- `POST /api/v1/auth/register` — Register user + default settings (`201 Created`)
-- `POST /api/v1/auth/login` — Authenticate and receive JWT pair (`200 OK`)
-- `POST /api/v1/auth/refresh` — Rotate refresh token and receive new JWT pair (`200 OK`)
-- `POST /api/v1/auth/logout` — Revoke access & refresh tokens (`200 OK`, Bearer auth)
-- `GET /api/v1/auth/me` — Current user profile (`200 OK`, Bearer auth)
-
-### Media Inspection
-- `POST /api/v1/media/inspect` — Validate URL, verify authorization (pass `access_token` or `X-Platform-Access-Token` for Instagram Graph API, or `owner_attested: true` for direct media URLs), inspect metadata and formats (`200 OK`)
-- `GET /api/v1/media/:id` — Retrieve inspected media item (`200 OK`)
-
-### Downloads
-- `POST /api/v1/downloads` — Queue authorized download + optional FFmpeg format/quality processing (`202 Accepted`)
-- `GET /api/v1/downloads/:id` — Get download job details (`200 OK`)
-- `GET /api/v1/downloads/:id/status` — Poll job status (`pending|processing|completed|failed|expired`) and `progress` (`0..100`)
-- `GET /api/v1/downloads/:id/file` — Stream completed file (or S3 presigned URL) and log history (`200 OK`, `410 Gone` if expired)
-- `DELETE /api/v1/downloads/:id` — Delete job and stored artifact (`200 OK`)
-
-### Conversions
-- `POST /api/v1/conversions` — Multipart file upload (`file`, `target_format`, `target_resolution`, `compress`, `extract_audio`) queued for FFmpeg processing (`202 Accepted`)
-- `GET /api/v1/conversions/:id` — Get conversion job details (`200 OK`)
-- `GET /api/v1/conversions/:id/status` — Poll conversion status & progress (`200 OK`)
-- `GET /api/v1/conversions/:id/file` — Stream converted output file or S3 presigned URL (`200 OK`)
-- `GET /api/v1/conversions/:id/thumbnail` — Stream generated JPEG thumbnail for video conversions (`200 OK`)
-
-### History & Settings
-- `GET /api/v1/history?page=1&per_page=20` — Paginated download history (`200 OK`)
-- `GET /api/v1/history/:id` — History entry details (`200 OK`)
-- `DELETE /api/v1/history/:id` — Delete history entry (`200 OK`)
-- `GET /api/v1/settings` — Get user settings (`200 OK`)
-- `PUT /api/v1/settings` — Update `theme` (`light|dark|system`) and `default_format` (`200 OK`)
-
----
-
-## 7. Running Locally & With Docker
-
-### Docker Compose (Recommended)
-1. Copy `.env.example` to `.env` and update secrets (`JWT_SECRET`, database password).
-2. Start PostgreSQL, Redis, and the MediaDock API (with FFmpeg included):
-   ```bash
-   docker compose up --build -d
-   ```
-3. Verify readiness:
-   ```bash
-   curl http://localhost:8080/api/v1/ready
-   ```
-
-### Local Go Development
 ```bash
-cd mediadock-BE
-go mod download
-go run ./cmd/api
+npm install          # also downloads the yt-dlp and ffmpeg binaries
+npm run setup:python-tools # photos support (needs Python 3.9+)
+cp .env.example .env # Windows PowerShell: Copy-Item .env.example .env
+npm run dev          # http://127.0.0.1:8080, restarts when files change
 ```
 
-### Automated Tests
-```bash
-cd mediadock-BE
-go test -v ./...
-```
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Development server with auto-restart |
+| `npm start` | Production server (also serves `mediadock-FE/dist` if it is built) |
+| `npm test` | Offline API tests |
+| `npm rebuild youtube-dl-exec` | Update yt-dlp to the latest release |
+| `npm run setup:python-tools` | Install or update gallery-dl |
 
+Settings live in `.env`; see `.env.example` for every option and its default.
+
+## API
+
+| Method | Path | Body / query | Returns |
+| --- | --- | --- | --- |
+| GET | `/api/health` | | `{ ok, uptime, limits: { playlistLimit, fileTtlMinutes } }` |
+| POST | `/api/preview` | `{ url }` | `{ platform, url, title, filename, uploader, duration, thumbnail, previewUrl, downloadMode, directFiles, qualities }` |
+| GET | `/api/stream` | `?url=` | Video bytes for the preview player (supports `Range`) |
+| POST | `/api/download` | `{ url, quality?, format?: "mp4" \| "mp3" }` | A job: `{ jobId, status, stage, percent, fileUrl, size, error }` |
+| GET | `/api/download/:jobId` | | The job's progress. When `status` is `ready`, `fileUrl` is a one-time link valid for `FILE_TTL_MINUTES` |
+| GET | `/api/file/:token` | | The MP4 or MP3 file as an attachment |
+| GET | `/api/item` | `?url=<post link>&i=<index>` | One photo/video of a post (fallback when the browser can't fetch it from the CDN) |
+| GET | `/api/thumbnail` | `?url=<video link>` | The video's cover image in the best size available, as an attachment |
+
+`/api/preview` returns `kind: "single"` for one video, `kind: "playlist"` for a YouTube playlist (`{ title, uploader, total, entries: [{ index, id, title, duration, thumbnail, url, unavailable }] }`; download each entry's `url` with `POST /api/download`), or `kind: "post"` with `items: [{ index, type: "image" | "video", thumbnail, previewUrl, filename, downloadUrl, serverUrl }]`. For a single video, `downloadMode` is `"browser"` for Instagram/Facebook: `directFiles` holds `{ label, url }` CDN links the browser downloads itself, and `previewUrl` points straight at the CDN. It is `"server"` for YouTube: use `qualities` with `POST /api/download`, and `previewUrl` is `/api/stream`.
+
+Errors always return `{ "error": "message" }` with a 4xx/5xx status.

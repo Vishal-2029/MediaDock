@@ -40,3 +40,12 @@ temp/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Private Python environment (gallery-dl)
+.python-tools/
+**/.python-tools/
+.gallery-dl/
+
+# Logins (never commit)
+cookies.txt
+*.cookies.txt
